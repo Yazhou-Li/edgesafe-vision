@@ -12,6 +12,7 @@ from edgesafe.doctor import (
     baseline_results,
     build_evidence_bundle,
     check_file,
+    check_http,
     load_check_config,
     main,
     parse_target,
@@ -46,6 +47,32 @@ class DoctorTests(unittest.TestCase):
         self.assertEqual(label, "https://example.test:8443/health")
         self.assertNotIn("secret", label)
         self.assertNotIn("token", label)
+
+    def test_malformed_http_urls_never_echo_credentials(self):
+        malformed = (
+            "https://demo:synthetic-secret@example.test:invalid/health?token=synthetic-secret",
+            "https://demo:synthetic-secret@[broken/health?token=synthetic-secret",
+        )
+        for url in malformed:
+            with self.subTest(url_type="malformed"):
+                self.assertEqual(_safe_url_label(url), "<invalid-url>")
+                result = check_http(url)
+                self.assertEqual(result.status, "FAIL")
+                self.assertEqual(result.name, "<invalid-url>")
+                self.assertNotIn("synthetic-secret", str(result))
+                self.assertNotIn("example.test", str(result))
+
+    @patch("edgesafe.doctor.urllib.request.urlopen")
+    def test_http_exception_message_is_not_copied_to_evidence(self, urlopen):
+        urlopen.side_effect = RuntimeError("synthetic-secret from HTTP client")
+        result = check_http(
+            "https://demo:synthetic-secret@example.test/health?token=synthetic-secret"
+        )
+        self.assertEqual(result.status, "FAIL")
+        self.assertEqual(result.name, "https://example.test/health")
+        self.assertIn("RuntimeError", result.detail)
+        self.assertNotIn("synthetic-secret", str(result))
+        urlopen.assert_called_once()
 
     def test_load_check_config(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -122,6 +149,39 @@ class DoctorTests(unittest.TestCase):
         self.assertNotIn("/srv/customer", serialized)
         self.assertEqual(shared["checks"][0]["name"], "tcp:[redacted-1]")
         self.assertEqual(shared["checks"][1]["name"], "file:[redacted-2]")
+
+    def test_shareable_names_fall_back_to_generic_category(self):
+        results = [
+            CheckResult("customer-site-7", "PASS", "ok"),
+            CheckResult("acme-plant:10.0.0.5", "WARN", "slow"),
+            CheckResult("http:https://cam.private.example/a", "PASS", "HTTP 200"),
+        ]
+        checks = build_evidence_bundle(results, shareable=True)["checks"]
+
+        self.assertEqual(
+            [item["name"] for item in checks],
+            [
+                "check:[redacted-1]",
+                "check:[redacted-2]",
+                "http:[redacted-3]",
+            ],
+        )
+        serialized = json.dumps(checks)
+        for leaked in ("customer-site-7", "acme-plant", "10.0.0.5", "cam.private"):
+            self.assertNotIn(leaked, serialized)
+
+    def test_shareable_mode_minimizes_python_and_disk_detail(self):
+        results = [
+            CheckResult("python", "PASS", "3.12.1 on Linux 6.8.0-custom-site"),
+            CheckResult("disk", "WARN", "1.5 GiB free at /srv/customer/data"),
+        ]
+        checks = build_evidence_bundle(results, shareable=True)["checks"]
+
+        self.assertEqual([item["name"] for item in checks], ["python", "disk"])
+        self.assertEqual([item["status"] for item in checks], ["PASS", "WARN"])
+        serialized = json.dumps(checks)
+        for leaked in ("6.8.0-custom-site", "/srv/customer", "1.5 GiB"):
+            self.assertNotIn(leaked, serialized)
 
     @patch("edgesafe.doctor.run_checks")
     def test_shareable_mode_redacts_json_stdout_and_evidence(self, run_checks):

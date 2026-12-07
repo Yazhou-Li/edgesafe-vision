@@ -31,7 +31,7 @@ EdgeSafe Vision packages those "last-mile" engineering problems into reusable co
 ## Highlights
 
 - Multi-camera RTSP integration patterns
-- Frigate / OpenVINO edge inference integration
+- Frigate / MQTT event adapters and OpenVINO integration guidance (no bundled inference service)
 - Occupancy / overcrowding rules with persistence and cooldown
 - Restricted-zone intrusion rule design
 - Video / AI metadata freshness and temporal-skew checks
@@ -79,6 +79,8 @@ Chinese introduction: [README_CN.md](README_CN.md)
 
 ## Architecture
 
+The diagram below is an **integration reference**, not a fully implemented or certified deployment. This repository ships reusable event adapters, rule and alarm models, diagnostics, and synthetic demos. It does **not** bundle a production RTSP ingest service, Frigate/OpenVINO inference runtime, fire/smoke detector, web UI, voice playback, or snapshot service. Those components require separate integration and site-specific validation.
+
 ```text
 IP Cameras / RTSP
         ↓
@@ -116,6 +118,8 @@ python examples/end_to_end_demo.py
 edgesafe-doctor --http http://127.0.0.1:5000
 edgesafe-doctor --config examples/doctor.example.json --evidence evidence.json
 ```
+
+For a Windows PowerShell walkthrough using a local virtual environment, see [Windows PowerShell quick start](docs/WINDOWS_POWERSHELL.md).
 
 For a guided walkthrough, see [Getting Started](docs/GETTING_STARTED.md). For a judge/user-friendly three-minute walkthrough, see [Reproducible Showcase](docs/SHOWCASE.md). For adapter contracts, see [Integrations](docs/INTEGRATIONS.md). For the deterministic end-to-end scenario, see [Reproducible Demo](docs/DEMO.md).
 

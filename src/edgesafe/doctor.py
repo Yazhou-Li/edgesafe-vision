@@ -80,20 +80,25 @@ def _safe_url_label(url: str) -> str:
         host = parsed.hostname or ""
         if ":" in host and not host.startswith("["):
             host = f"[{host}]"
+        if parsed.scheme not in {"http", "https"} or not host:
+            return "<invalid-url>"
         if parsed.port is not None:
             host = f"{host}:{parsed.port}"
         return urlunsplit((parsed.scheme, host, parsed.path, "", ""))
     except ValueError:
-        return url.split("?", 1)[0].split("#", 1)[0]
+        # Never echo malformed input: it may contain credentials or tokens.
+        return "<invalid-url>"
 
 
 def check_http(url: str, timeout: float = 3.0) -> CheckResult:
     label = _safe_url_label(url)
-    req = urllib.request.Request(
-        url,
-        headers={"User-Agent": "EdgeSafe-Doctor/0.2"},
-    )
+    if label == "<invalid-url>":
+        return CheckResult(label, "FAIL", "invalid HTTP/HTTPS URL")
     try:
+        req = urllib.request.Request(
+            url,
+            headers={"User-Agent": "EdgeSafe-Doctor/0.2"},
+        )
         with urllib.request.urlopen(req, timeout=timeout) as response:
             code = getattr(response, "status", 200)
             status = "PASS" if 200 <= code < 500 else "WARN"
@@ -103,7 +108,8 @@ def check_http(url: str, timeout: float = 3.0) -> CheckResult:
         return CheckResult(label, status, f"HTTP {exc.code}")
     except Exception as exc:
         return CheckResult(
-            label, "FAIL", f"{type(exc).__name__}: {exc}"
+            # Exception messages can embed the original URL or credentials.
+            label, "FAIL", f"{type(exc).__name__} during HTTP probe"
         )
 
 
@@ -192,21 +198,44 @@ def load_check_config(path: str) -> DoctorConfig:
     )
 
 
+_SHAREABLE_CATEGORIES = frozenset({"tcp", "file", "http"})
+_SHAREABLE_HOST_CHECKS = frozenset({"python", "disk"})
+_SHAREABLE_DETAIL = "diagnostic detail redacted for sharing"
+
+
 def _redact_results(results: Iterable[CheckResult]) -> list[CheckResult]:
-    """Replace environment identifiers with non-reversible local labels."""
+    """Replace environment identifiers with non-reversible local labels.
+
+    Only category names from a fixed allowlist are kept. Any other name,
+    including one without a colon, falls back to the generic ``check`` label
+    so an operator-supplied string can never pass through as a category.
+    Host checks keep their fixed name and status but not their detail, which
+    carries the OS release and the checked disk path.
+    """
     redacted: list[CheckResult] = []
     identifier = 0
     for item in results:
-        if item.name in {"python", "disk"}:
-            redacted.append(item)
+        if item.name in _SHAREABLE_HOST_CHECKS:
+            redacted.append(
+                CheckResult(
+                    name=item.name,
+                    status=item.status,
+                    detail=_SHAREABLE_DETAIL,
+                )
+            )
             continue
         identifier += 1
-        category = item.name.split(":", 1)[0]
+        prefix, separator, _ = item.name.partition(":")
+        category = (
+            prefix
+            if separator and prefix in _SHAREABLE_CATEGORIES
+            else "check"
+        )
         redacted.append(
             CheckResult(
                 name=f"{category}:[redacted-{identifier}]",
                 status=item.status,
-                detail="diagnostic detail redacted for sharing",
+                detail=_SHAREABLE_DETAIL,
             )
         )
     return redacted

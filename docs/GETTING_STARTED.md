@@ -74,8 +74,15 @@ A check-plan file can contain:
 ```
 
 Evidence bundles include platform/Python metadata and PASS/WARN/FAIL checks,
-but intentionally do not collect the machine hostname. HTTP result labels also
-remove embedded URL credentials, query strings, and fragments before output.
+but intentionally do not collect the machine hostname. HTTP result labels remove
+embedded URL credentials, query strings, and fragments. Invalid HTTP/HTTPS
+URLs receive a fixed `<invalid-url>` label, and HTTP probe failures report the
+exception class without copying raw exception messages that may contain secrets.
+
+**Evidence is not automatically safe to publish.** TCP targets, file paths,
+HTTP path segments, OS metadata, and other operator-supplied values may still
+identify a deployment. Inspect and sanitize every evidence bundle before
+sharing it externally.
 
 For an explicitly shareable evidence bundle, redact environment-specific identifiers:
 
@@ -88,6 +95,10 @@ status while replacing operator-supplied identifiers with non-reversible local
 labels. The same sanitized results are used for terminal output, JSON stdout,
 and the evidence file, and text output does not print the operator-supplied
 evidence path. The default evidence format remains unchanged.
+
+Only the `tcp`, `file`, and `http` category names are kept; any other check
+name is replaced with the generic `check` label. The `python` and `disk`
+checks keep their name and status, but their detail is replaced as well.
 
 The bundle still retains platform system/release/machine metadata and the
 Python version. Shareable mode is therefore data minimization, not an anonymity,
