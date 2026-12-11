@@ -84,6 +84,27 @@ HTTP path segments, OS metadata, and other operator-supplied values may still
 identify a deployment. Inspect and sanitize every evidence bundle before
 sharing it externally.
 
+For an explicitly shareable evidence bundle, redact environment-specific identifiers:
+
+```bash
+edgesafe-doctor --config examples/doctor.example.json --evidence evidence.json --shareable
+```
+
+Shareable mode is opt-in. It preserves check categories and PASS/WARN/FAIL
+status while replacing operator-supplied identifiers with non-reversible local
+labels. The same sanitized results are used for terminal output, JSON stdout,
+and the evidence file, and text output does not print the operator-supplied
+evidence path. The default evidence format remains unchanged.
+
+Only the `tcp`, `file`, and `http` category names are kept; any other check
+name is replaced with the generic `check` label. The `python` and `disk`
+checks keep their name and status, but their detail is replaced as well.
+
+The bundle still retains platform system/release/machine metadata and the
+Python version. Shareable mode is therefore data minimization, not an anonymity,
+privacy, or security certification. Manually review every generated bundle
+before sharing it externally.
+
 EdgeSafe Doctor is read-only by design.
 
 ## 5. Use the occupancy rule engine
